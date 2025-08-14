@@ -1,0 +1,75 @@
+services:
+  metabase:
+    image: metabase/metabase:v0.56.2
+    hostname: metabase
+    ports:
+      - 3000:3000
+    networks:
+      - metanet
+    deploy:
+      resources:
+        limits:
+          cpus: '2'
+          memory: 2048M
+        reservations:
+          cpus: '2'
+          memory: 2048M
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+  setup:
+    image: python:3-alpine
+    container_name: setup
+    volumes:
+      - ./setup/:/app/
+    networks:
+      - metanet
+    depends_on:
+      metabase:
+        condition: service_healthy
+    command: sh -c "apk add postgresql-client && pg_restore -w --user metabase -h postgres-data -d sample -j 8 /app/sample.gz && pip install requests && python /app/setup.py"
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 64M
+        reservations:
+          cpus: '0.5'
+          memory: 32M
+    environment:
+      PGPASSWORD: metasample123
+      host: http://metabase
+      port: 3000
+      dbs: 1
+  postgres-data:
+    image: postgres:17-alpine
+    container_name: postgres-data
+    hostname: postgres-data
+    environment:
+      POSTGRES_USER: metabase
+      POSTGRES_DB: sample
+      POSTGRES_PASSWORD: metasample123
+    networks: 
+      - metanet
+    ports:
+      - 5432:5432
+    deploy:
+      resources:
+        limits:
+          cpus: '2'
+          memory: 1024M
+        reservations:
+          cpus: '2'
+          memory: 1024M
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U metabase -d sample"]
+      interval: 5s
+      timeout: 5s
+      retries: 3
+    command: -c log_statement=all
+
+networks:
+  metanet:
+    driver: bridge
